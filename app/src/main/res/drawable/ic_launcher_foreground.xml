@@ -5,71 +5,79 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Left Antenna -->
-    <path
-        android:pathData="M44.5,28.8 L40.2,21.6"
-        android:strokeColor="#3DDC84"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.9" />
+    <!-- Scaled comfortably inside the 66dp Adaptive Icon safe zone so antennae, arms, and legs have clean breathing room -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
 
-    <!-- Right Antenna -->
-    <path
-        android:pathData="M63.5,28.8 L67.8,21.6"
-        android:strokeColor="#3DDC84"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.9" />
+        <!-- Left Antenna -->
+        <path
+            android:pathData="M44.5,28.8 L40.2,21.6"
+            android:strokeColor="#3DDC84"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.9" />
 
-    <!-- Front-facing Android Head Dome -->
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M34,41 C34,30.6 42.9,24.2 54,24.2 C65.1,24.2 74,30.6 74,41 Z" />
+        <!-- Right Antenna -->
+        <path
+            android:pathData="M63.5,28.8 L67.8,21.6"
+            android:strokeColor="#3DDC84"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.9" />
 
-    <!-- Front-facing White Eyes -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M45.2,33.8 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M62.8,33.8 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
-
-    <!-- Left Arm -->
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M26.5,43.8 C29.0,43.8 31.0,45.8 31.0,48.3 V64.5 C31.0,67.0 29.0,69.0 26.5,69.0 C24.0,69.0 22.0,67.0 22.0,64.5 V48.3 C22.0,45.8 24.0,43.8 26.5,43.8 Z" />
-
-    <!-- Right Arm -->
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M81.5,43.8 C84.0,43.8 86.0,45.8 86.0,48.3 V64.5 C86.0,67.0 84.0,69.0 81.5,69.0 C79.0,69.0 77.0,67.0 77.0,64.5 V48.3 C77.0,45.8 79.0,43.8 81.5,43.8 Z" />
-
-    <!-- Left Leg -->
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M41.5,73.5 H50.8 V84.5 C50.8,87.0 48.7,89.0 46.15,89.0 C43.6,89.0 41.5,87.0 41.5,84.5 Z" />
-
-    <!-- Right Leg -->
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M57.2,73.5 H66.5 V84.5 C66.5,87.0 64.4,89.0 61.85,89.0 C59.3,89.0 57.2,87.0 57.2,84.5 Z" />
-
-    <!-- Torso with Clipped Official Sweeping White Subversion S Ribbon & 2x2 Dots -->
-    <group>
-        <clip-path
-            android:pathData="M34,43.8 H74 V70.2 C74,73.6 71.2,76.4 67.8,76.4 H40.2 C36.8,76.4 34,73.6 34,70.2 Z" />
-
-        <!-- Green Android Torso -->
+        <!-- Front-facing Android Head Dome -->
         <path
             android:fillColor="#3DDC84"
-            android:pathData="M34,43.8 H74 V70.2 C74,73.6 71.2,76.4 67.8,76.4 H40.2 C36.8,76.4 34,73.6 34,70.2 Z" />
+            android:pathData="M34,41 C34,30.6 42.9,24.2 54,24.2 C65.1,24.2 74,30.6 74,41 Z" />
 
-        <!-- Exact Sweeping White Subversion S Ribbon -->
+        <!-- Front-facing White Eyes -->
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M74.2,45.2 C61.2,47.4 45.8,51.0 33.8,56.1 L33.8,63.6 C45.8,62.6 58.6,61.2 64.4,61.6 C66.8,61.8 66.8,63.2 63.4,64.8 C56.2,68.2 45.4,70.9 33.8,72.6 L33.8,75.0 C47.2,73.0 61.0,69.5 74.2,64.2 L74.2,55.8 C63.5,56.6 51.8,58.0 46.0,57.7 C43.4,57.5 43.4,56.1 46.8,54.5 C54.0,51.2 64.4,48.7 74.2,47.4 Z" />
-
-        <!-- Iconic 2x2 White Dots on lower-left -->
+            android:pathData="M45.2,33.8 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M35.6,66.6 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M37.7,66.6 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M35.6,68.8 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M37.7,68.8 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0" />
+            android:pathData="M62.8,33.8 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+
+        <!-- Left Arm -->
+        <path
+            android:fillColor="#3DDC84"
+            android:pathData="M26.5,43.8 C29.0,43.8 31.0,45.8 31.0,48.3 V64.5 C31.0,67.0 29.0,69.0 26.5,69.0 C24.0,69.0 22.0,67.0 22.0,64.5 V48.3 C22.0,45.8 24.0,43.8 26.5,43.8 Z" />
+
+        <!-- Right Arm -->
+        <path
+            android:fillColor="#3DDC84"
+            android:pathData="M81.5,43.8 C84.0,43.8 86.0,45.8 86.0,48.3 V64.5 C86.0,67.0 84.0,69.0 81.5,69.0 C79.0,69.0 77.0,67.0 77.0,64.5 V48.3 C77.0,45.8 79.0,43.8 81.5,43.8 Z" />
+
+        <!-- Left Leg -->
+        <path
+            android:fillColor="#3DDC84"
+            android:pathData="M41.5,73.5 H50.8 V84.5 C50.8,87.0 48.7,89.0 46.15,89.0 C43.6,89.0 41.5,87.0 41.5,84.5 Z" />
+
+        <!-- Right Leg -->
+        <path
+            android:fillColor="#3DDC84"
+            android:pathData="M57.2,73.5 H66.5 V84.5 C66.5,87.0 64.4,89.0 61.85,89.0 C59.3,89.0 57.2,87.0 57.2,84.5 Z" />
+
+        <!-- Torso with Clipped Official Sweeping White Subversion S Ribbon & 2x2 Dots -->
+        <group>
+            <clip-path
+                android:pathData="M34,43.8 H74 V70.2 C74,73.6 71.2,76.4 67.8,76.4 H40.2 C36.8,76.4 34,73.6 34,70.2 Z" />
+
+            <!-- Green Android Torso -->
+            <path
+                android:fillColor="#3DDC84"
+                android:pathData="M34,43.8 H74 V70.2 C74,73.6 71.2,76.4 67.8,76.4 H40.2 C36.8,76.4 34,73.6 34,70.2 Z" />
+
+            <!-- Exact Sweeping White Subversion S Ribbon -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M74.2,45.2 C61.2,47.4 45.8,51.0 33.8,56.1 L33.8,63.6 C45.8,62.6 58.6,61.2 64.4,61.6 C66.8,61.8 66.8,63.2 63.4,64.8 C56.2,68.2 45.4,70.9 33.8,72.6 L33.8,75.0 C47.2,73.0 61.0,69.5 74.2,64.2 L74.2,55.8 C63.5,56.6 51.8,58.0 46.0,57.7 C43.4,57.5 43.4,56.1 46.8,54.5 C54.0,51.2 64.4,48.7 74.2,47.4 Z" />
+
+            <!-- Iconic 2x2 White Dots on lower-left -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M35.6,66.6 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M37.7,66.6 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M35.6,68.8 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0 M37.7,68.8 m-0.65,0 a0.65,0.65 0 1,0 1.3,0 a0.65,0.65 0 1,0 -1.3,0" />
+        </group>
     </group>
 </vector>
