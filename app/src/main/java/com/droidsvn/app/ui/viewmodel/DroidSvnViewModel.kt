@@ -7,6 +7,7 @@ import com.droidsvn.app.AppContainer
 import com.droidsvn.app.BuildConfig
 import com.droidsvn.app.core.svn.CredentialsResponse
 import com.droidsvn.app.core.svn.SslDecision
+import com.droidsvn.app.core.svn.SvnErrorClassifier
 import com.droidsvn.app.core.update.AppReleaseInfo
 import com.droidsvn.app.core.update.UpdateCheckResult
 import com.droidsvn.app.model.ActivityRecord
@@ -438,14 +439,23 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
         emitMessage("Cleared all stored credentials and certificates")
     }
 
+    private var pendingCleanupRecoveryAction: (() -> Unit)? = null
+
     fun cancelActiveOperation() {
         currentCancelFlag?.set(true)
     }
 
     fun dismissActiveOperation() {
         if (_activeOperation.value?.isRunning == false) {
+            pendingCleanupRecoveryAction = null
             _activeOperation.value = null
         }
+    }
+
+    fun triggerCleanupAndResume() {
+        val action = pendingCleanupRecoveryAction ?: return
+        pendingCleanupRecoveryAction = null
+        action()
     }
 
     private fun runTrackedOperation(
@@ -453,10 +463,14 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
         subtitle: String,
         targetName: String,
         onSuccessRefreshWcId: String? = null,
+        cleanupRootDir: File? = null,
+        cleanupRecoveryLabel: String? = null,
+        customCleanupAndResume: ((cleanupDir: File) -> Unit)? = null,
         block: suspend (AtomicBoolean, (SvnOperationEvent) -> Unit) -> String
     ) {
         val cancelFlag = AtomicBoolean(false)
         currentCancelFlag = cancelFlag
+        pendingCleanupRecoveryAction = null
         val startedAt = System.currentTimeMillis()
         val collectedEvents = mutableListOf<SvnOperationEvent>()
 
@@ -483,7 +497,8 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                     it?.copy(
                         isRunning = false,
                         events = finalEvents,
-                        resultSummary = summary
+                        resultSummary = summary,
+                        cleanupRecoveryLabel = null
                     )
                 }
                 repository.recordActivity(
@@ -501,6 +516,38 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                 onSuccessRefreshWcId?.let { refreshWorkingCopyById(it) }
             } catch (e: Throwable) {
                 val msg = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                val needsCleanup = cleanupRootDir != null && SvnErrorClassifier.isCleanupRequired(e)
+                val recoveryDir = if (needsCleanup) {
+                    SvnErrorClassifier.extractCleanupDirectory(e, cleanupRootDir!!)
+                } else null
+
+                if (needsCleanup && recoveryDir != null) {
+                    pendingCleanupRecoveryAction = {
+                        if (customCleanupAndResume != null) {
+                            customCleanupAndResume(recoveryDir)
+                        } else {
+                            runTrackedOperation(
+                                title = "$title (Cleanup & Retry)",
+                                subtitle = subtitle,
+                                targetName = targetName,
+                                onSuccessRefreshWcId = onSuccessRefreshWcId,
+                                cleanupRootDir = recoveryDir,
+                                cleanupRecoveryLabel = cleanupRecoveryLabel ?: "Cleanup 후 재시도"
+                            ) { cf, onEv ->
+                                onEv(
+                                    SvnOperationEvent(
+                                        actionCode = "CLN",
+                                        actionLabel = "Cleanup",
+                                        path = recoveryDir.absolutePath
+                                    )
+                                )
+                                engine.cleanup(recoveryDir, cancelFlag = cf, onEvent = onEv)
+                                block(cf, onEv)
+                            }
+                        }
+                    }
+                }
+
                 val finalEvents = synchronized(collectedEvents) {
                     collectedEvents.add(
                         SvnOperationEvent(
@@ -516,7 +563,8 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                     it?.copy(
                         isRunning = false,
                         events = finalEvents,
-                        errorMessage = msg
+                        errorMessage = msg,
+                        cleanupRecoveryLabel = if (needsCleanup) (cleanupRecoveryLabel ?: "Cleanup 후 재시도") else null
                     )
                 }
                 repository.recordActivity(
@@ -561,10 +609,46 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
 
+        fun launchCleanupAndResumeCheckout(resumeDir: File) {
+            runTrackedOperation(
+                title = "Cleanup & 이어서 체크아웃",
+                subtitle = cleanUrl,
+                targetName = derivedName,
+                cleanupRootDir = resumeDir,
+                cleanupRecoveryLabel = "Cleanup 후 이어서 받기",
+                customCleanupAndResume = { dir -> launchCleanupAndResumeCheckout(dir) }
+            ) { cancelFlag, onEvent ->
+                val info = engine.cleanupAndResumeCheckout(
+                    url = cleanUrl,
+                    destinationDir = resumeDir,
+                    revision = revision,
+                    depth = depth,
+                    cancelFlag = cancelFlag,
+                    onEvent = onEvent
+                )
+                val wc = WorkingCopy(
+                    id = UUID.randomUUID().toString(),
+                    name = derivedName,
+                    localPath = info.localPath,
+                    repositoryUrl = info.repositoryUrl,
+                    repositoryRoot = info.repositoryRoot,
+                    relativeBranch = info.relativeBranch,
+                    revision = info.revision,
+                    storageLocation = storageLocation
+                )
+                repository.upsertWorkingCopy(wc)
+                repository.addBookmark(derivedName, cleanUrl)
+                "Cleanup 후 이어받기 완료 (r${info.revision}) • ${resumeDir.name}"
+            }
+        }
+
         runTrackedOperation(
             title = "SVN Checkout",
             subtitle = cleanUrl,
-            targetName = derivedName
+            targetName = derivedName,
+            cleanupRootDir = destDir,
+            cleanupRecoveryLabel = "Cleanup 후 이어서 받기",
+            customCleanupAndResume = { dir -> launchCleanupAndResumeCheckout(dir) }
         ) { cancelFlag, onEvent ->
             val info = engine.checkout(
                 url = cleanUrl,
@@ -598,7 +682,18 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                 return@launch
             }
             try {
-                val info = engine.inspectWorkingCopy(dir)
+                var cleanedUp = false
+                val info = try {
+                    engine.inspectWorkingCopy(dir)
+                } catch (e: Throwable) {
+                    if (SvnErrorClassifier.isCleanupRequired(e)) {
+                        engine.cleanup(dir)
+                        cleanedUp = true
+                        engine.inspectWorkingCopy(dir)
+                    } else {
+                        throw e
+                    }
+                }
                 val items = engine.status(dir)
                 val summary = computeSummary(items)
                 val wc = WorkingCopy(
@@ -613,7 +708,10 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                     summary = summary
                 )
                 repository.upsertWorkingCopy(wc)
-                emitMessage("Opened working copy '${wc.name}' (r${wc.revision})")
+                emitMessage(
+                    if (cleanedUp) "Cleanup 완료 후 '${wc.name}' (r${wc.revision}) 열기 성공"
+                    else "Opened working copy '${wc.name}' (r${wc.revision})"
+                )
             } catch (e: Exception) {
                 emitMessage("Failed to open working copy: ${e.message}")
             }
@@ -815,10 +913,29 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Update",
             subtitle = targetFile.name,
             targetName = targetFile.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 이어서 업데이트"
         ) { cancelFlag, onEvent ->
             val rev = engine.update(targetFile, revision = revision, cancelFlag = cancelFlag, onEvent = onEvent)
             "Updated to revision r$rev"
+        }
+    }
+
+    fun cleanupAndUpdateWorkingCopy(wc: WorkingCopy) {
+        val wcDir = File(wc.localPath)
+        runTrackedOperation(
+            title = "Cleanup & SVN Update",
+            subtitle = wc.name,
+            targetName = wc.name,
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = wcDir,
+            cleanupRecoveryLabel = "Cleanup 후 이어서 업데이트"
+        ) { cancelFlag, onEvent ->
+            onEvent(SvnOperationEvent(actionCode = "CLN", actionLabel = "Cleanup", path = wcDir.absolutePath))
+            engine.cleanup(wcDir, cancelFlag = cancelFlag, onEvent = onEvent)
+            val rev = engine.update(wcDir, cancelFlag = cancelFlag, onEvent = onEvent)
+            "Cleanup 후 업데이트 완료 (r$rev)"
         }
     }
 
@@ -832,7 +949,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Commit",
             subtitle = "${targets.size} item(s) • ${wc.name}",
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             // Auto-add any selected unversioned items before committing (just like TortoiseSVN!)
             val statusByPath = _explorerState.value.allItems.associateBy { it.path }
@@ -863,7 +982,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Revert",
             subtitle = targets.joinToString(", ") { it.name },
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             engine.revert(targets, recursive = recursive, cancelFlag = cancelFlag, onEvent = onEvent)
             "Reverted ${targets.size} item(s)"
@@ -875,7 +996,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Add",
             subtitle = targets.joinToString(", ") { it.name },
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             engine.add(targets, recursive = true, cancelFlag = cancelFlag, onEvent = onEvent)
             "Scheduled ${targets.size} item(s) for addition"
@@ -887,7 +1010,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Delete",
             subtitle = targets.joinToString(", ") { it.name },
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             engine.delete(targets, force = true, cancelFlag = cancelFlag, onEvent = onEvent)
             "Marked ${targets.size} item(s) for deletion"
@@ -929,7 +1054,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = "SVN Switch",
             subtitle = targetUrl,
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             val rev = engine.switchWorkingCopy(File(wc.localPath), targetUrl, revision, cancelFlag, onEvent)
             "Switched '${wc.name}' to r$rev"
@@ -947,7 +1074,9 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
             title = if (dryRun) "SVN Merge (Dry Run)" else "SVN Merge",
             subtitle = "$sourceUrl (r$startRevision:r$endRevision)",
             targetName = wc.name,
-            onSuccessRefreshWcId = wc.id
+            onSuccessRefreshWcId = wc.id,
+            cleanupRootDir = File(wc.localPath),
+            cleanupRecoveryLabel = "Cleanup 후 재시도"
         ) { cancelFlag, onEvent ->
             engine.merge(
                 wcDir = File(wc.localPath),

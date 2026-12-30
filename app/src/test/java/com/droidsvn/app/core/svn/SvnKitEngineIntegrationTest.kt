@@ -120,4 +120,54 @@ class SvnKitEngineIntegrationTest {
         assertTrue(File(exportDir, "README.md").exists())
         assertFalse(File(exportDir, ".svn").exists())
     }
+
+    @Test
+    fun interruptedCheckout_detectsCleanupErrorAndResumesCleanly() = runTest {
+        val engine = SvnKitEngine(credentialStore = InMemoryCredentialStore())
+
+        // Verify classifier recognizes exact E155004 message
+        val sampleError = RuntimeException(
+            "svn: E155004: There are unfinished work items in '/storage/emulated/0/DroidSVN/vic_server_br'; run 'svn cleanup' first."
+        )
+        assertTrue(SvnErrorClassifier.isCleanupRequired(sampleError))
+
+        // Seed a repo with multiple files
+        val repoDir = tempFolder.newFolder("resume-repo")
+        val repoUrl = SVNRepositoryFactory.createLocalRepository(repoDir, true, false).toString()
+        val seedWc = File(tempFolder.root, "seed-wc")
+        engine.checkout(repoUrl, seedWc)
+        val files = (1..5).map { idx ->
+            File(seedWc, "file_$idx.txt").apply { writeText("content $idx\n") }
+        }
+        engine.add(files)
+        engine.commit(listOf(seedWc), "Seed 5 files")
+
+        // Simulate an interrupted checkout by cancelling as soon as the first file arrives
+        val interruptedWc = File(tempFolder.root, "interrupted-wc")
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        var cancelled = false
+        try {
+            engine.checkout(
+                url = repoUrl,
+                destinationDir = interruptedWc,
+                cancelFlag = cancelFlag,
+                onEvent = { ev ->
+                    if (ev.actionCode == "A") {
+                        cancelFlag.set(true)
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+        assertTrue(File(interruptedWc, ".svn").exists())
+
+        // Now run cleanupAndResumeCheckout to recover and finish downloading all 5 files
+        val info = engine.cleanupAndResumeCheckout(url = repoUrl, destinationDir = interruptedWc)
+        assertTrue(info.revision >= 1L)
+        for (idx in 1..5) {
+            assertTrue("Missing file_$idx.txt after resume", File(interruptedWc, "file_$idx.txt").exists())
+        }
+    }
 }

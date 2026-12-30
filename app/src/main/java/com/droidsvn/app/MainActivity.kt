@@ -258,6 +258,7 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
                                 navController.navigate(Routes.LOG)
                             },
                             onCleanup = { wc -> viewModel.cleanupWorkingCopy(wc) },
+                            onCleanupAndUpdate = { wc -> viewModel.cleanupAndUpdateWorkingCopy(wc) },
                             onRemoveWorkingCopy = { wc, del -> viewModel.removeWorkingCopy(wc, del) },
                             onCheckout = { url, name, loc, rev, depth, custom ->
                                 viewModel.checkoutRepository(url, name, loc, rev, depth, custom)
@@ -520,6 +521,7 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
             TortoiseOperationProgressDialog(
                 state = op,
                 onCancel = viewModel::cancelActiveOperation,
+                onCleanupAndResume = viewModel::triggerCleanupAndResume,
                 onDismiss = viewModel::dismissActiveOperation
             )
         }

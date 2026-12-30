@@ -87,6 +87,7 @@ fun WorkingCopiesScreen(
     onCommitWorkingCopy: (WorkingCopy) -> Unit,
     onShowLog: (WorkingCopy) -> Unit,
     onCleanup: (WorkingCopy) -> Unit,
+    onCleanupAndUpdate: (WorkingCopy) -> Unit,
     onRemoveWorkingCopy: (WorkingCopy, Boolean) -> Unit,
     onCheckout: (url: String, folderName: String, storageLocation: StorageLocation, rev: Long?, depth: SvnDepth, customSharedPath: String?) -> Unit,
     onImportExisting: (path: String, displayName: String?) -> Unit,
@@ -213,6 +214,7 @@ fun WorkingCopiesScreen(
                             onCommit = { onCommitWorkingCopy(wc) },
                             onShowLog = { onShowLog(wc) },
                             onCleanup = { onCleanup(wc) },
+                            onCleanupAndUpdate = { onCleanupAndUpdate(wc) },
                             onDelete = { wcPendingRemove = wc }
                         )
                     }
@@ -364,6 +366,7 @@ private fun WorkingCopyCard(
     onCommit: () -> Unit,
     onShowLog: () -> Unit,
     onCleanup: () -> Unit,
+    onCleanupAndUpdate: () -> Unit,
     onDelete: () -> Unit
 ) {
     val colors = LocalSvnColors.current
@@ -452,6 +455,11 @@ private fun WorkingCopyCard(
                             text = { Text("Cleanup") },
                             leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
                             onClick = { menuExpanded = false; onCleanup() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Cleanup & Update") },
+                            leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                            onClick = { menuExpanded = false; onCleanupAndUpdate() }
                         )
                         HorizontalDivider()
                         DropdownMenuItem(

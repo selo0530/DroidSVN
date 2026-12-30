@@ -19,6 +19,7 @@ import org.tmatesoft.svn.core.SVNDepth as KitDepth
 import org.tmatesoft.svn.core.SVNDirEntry
 import org.tmatesoft.svn.core.SVNErrorCode
 import org.tmatesoft.svn.core.SVNErrorMessage
+import org.tmatesoft.svn.core.SVNException
 import org.tmatesoft.svn.core.SVNNodeKind
 import org.tmatesoft.svn.core.SVNPropertyValue
 import org.tmatesoft.svn.core.SVNURL
@@ -38,11 +39,51 @@ import org.tmatesoft.svn.core.wc.SVNRevision
 import org.tmatesoft.svn.core.wc.SVNRevisionRange
 import org.tmatesoft.svn.core.wc.SVNStatusType
 import org.tmatesoft.svn.core.wc.SVNWCUtil
+import org.tmatesoft.svn.core.wc2.SvnTarget
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
+
+object SvnErrorClassifier {
+    private val pathInQuotesRegex = Regex("""'(/[^']+)'""")
+
+    fun isCleanupRequired(error: Throwable?): Boolean {
+        var cur: Throwable? = error
+        while (cur != null) {
+            if (cur is SVNException) {
+                val code = cur.errorMessage?.errorCode
+                if (code == SVNErrorCode.WC_LOCKED || code == SVNErrorCode.WC_CLEANUP_REQUIRED) {
+                    return true
+                }
+            }
+            val msg = cur.message.orEmpty().lowercase()
+            if (msg.contains("e155004") ||
+                msg.contains("e155037") ||
+                msg.contains("run 'svn cleanup'") ||
+                msg.contains("unfinished work items") ||
+                (msg.contains("working copy") && msg.contains("locked"))
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    fun extractCleanupDirectory(error: Throwable?, fallbackDir: File): File {
+        val msg = error?.message.orEmpty()
+        val matchedPath = pathInQuotesRegex.find(msg)?.groupValues?.getOrNull(1)
+        if (!matchedPath.isNullOrBlank()) {
+            val candidate = File(matchedPath)
+            if (candidate.exists() && candidate.isDirectory) {
+                return candidate
+            }
+        }
+        return fallbackDir
+    }
+}
 
 class SvnKitEngine(
     private val credentialStore: CredentialStore,
@@ -106,6 +147,81 @@ class SvnKitEngine(
             )
             val info = client.wcClient.doInfo(destinationDir, SVNRevision.WORKING)
             toWorkingCopyInfo(destinationDir, info)
+        }
+    }
+
+    override suspend fun cleanupAndResumeCheckout(
+        url: String,
+        destinationDir: File,
+        revision: Long?,
+        depth: SvnDepth,
+        cancelFlag: AtomicBoolean,
+        onEvent: (SvnOperationEvent) -> Unit
+    ): WorkingCopyInfo = withContext(Dispatchers.IO) {
+        if (!destinationDir.exists()) {
+            destinationDir.mkdirs()
+        }
+        val svnUrl = SVNURL.parseURIEncoded(url.trim())
+        val rev = revision?.let { SVNRevision.create(it) } ?: SVNRevision.HEAD
+        withClientManager(cancelFlag, onEvent) { client ->
+            // 1. Run thorough cleanup first to clear unfinished work queue items & stale locks
+            if (File(destinationDir, ".svn").exists()) {
+                onEvent(
+                    SvnOperationEvent(
+                        actionCode = "CLN",
+                        actionLabel = "Cleanup",
+                        path = destinationDir.absolutePath
+                    )
+                )
+                runFullCleanup(client, destinationDir)
+                onEvent(
+                    SvnOperationEvent(
+                        actionCode = "OK",
+                        actionLabel = "Cleaned up",
+                        path = destinationDir.absolutePath
+                    )
+                )
+            }
+
+            // 2. Resume interrupted checkout via update if WC metadata is already initialized,
+            //    otherwise continue via doCheckout with unversioned obstructions allowed.
+            client.updateClient.isIgnoreExternals = false
+            val existingInfo = runCatching {
+                client.wcClient.doInfo(destinationDir, SVNRevision.WORKING)
+            }.getOrNull()
+
+            val canResumeWithUpdate = existingInfo != null &&
+                existingInfo.url != null &&
+                existingInfo.url.toString().trimEnd('/').equals(svnUrl.toString().trimEnd('/'), ignoreCase = true)
+
+            if (canResumeWithUpdate) {
+                onEvent(
+                    SvnOperationEvent(
+                        actionCode = "RES",
+                        actionLabel = "Resuming",
+                        path = destinationDir.absolutePath
+                    )
+                )
+                client.updateClient.doUpdate(
+                    destinationDir,
+                    rev,
+                    depth.toKitDepth(),
+                    true,
+                    false
+                )
+            } else {
+                client.updateClient.doCheckout(
+                    svnUrl,
+                    destinationDir,
+                    SVNRevision.HEAD,
+                    rev,
+                    depth.toKitDepth(),
+                    true
+                )
+            }
+
+            val finalInfo = client.wcClient.doInfo(destinationDir, SVNRevision.WORKING)
+            toWorkingCopyInfo(destinationDir, finalInfo)
         }
     }
 
@@ -398,7 +514,7 @@ class SvnKitEngine(
         onEvent: (SvnOperationEvent) -> Unit
     ) = withContext(Dispatchers.IO) {
         withClientManager(cancelFlag, onEvent) { client ->
-            client.wcClient.doCleanup(wcRoot)
+            runFullCleanup(client, wcRoot)
             onEvent(
                 SvnOperationEvent(
                     actionCode = "OK",
@@ -407,6 +523,18 @@ class SvnKitEngine(
                 )
             )
         }
+    }
+
+    private fun runFullCleanup(client: SVNClientManager, wcRoot: File) {
+        val cleanupOp = client.wcClient.operationsFactory.createCleanup()
+        cleanupOp.setSingleTarget(SvnTarget.fromFile(wcRoot))
+        cleanupOp.isBreakLocks = true
+        cleanupOp.isDeleteWCProperties = false
+        cleanupOp.isVacuumPristines = true
+        cleanupOp.isRemoveUnversionedItems = false
+        cleanupOp.isRemoveIgnoredItems = false
+        cleanupOp.isIncludeExternals = true
+        cleanupOp.run()
     }
 
     override suspend fun browseRepo(

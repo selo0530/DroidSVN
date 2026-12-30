@@ -204,19 +204,33 @@ data class ActiveOperationState(
     val isRunning: Boolean,
     val events: List<SvnOperationEvent>,
     val errorMessage: String? = null,
-    val resultSummary: String? = null
+    val resultSummary: String? = null,
+    val cleanupRecoveryLabel: String? = null
 )
 
 /**
  * TortoiseSVN-style live progress modal adapted for mobile:
- * Streams A/U/D/G/C events live, lets user cancel mid-flight, and displays final summary.
+ * Streams A/U/D/G/C events live, keeps screen awake during active transfers,
+ * lets user cancel mid-flight, and offers one-tap Cleanup & Resume when E155004 occurs.
  */
 @Composable
 fun TortoiseOperationProgressDialog(
     state: ActiveOperationState,
     onCancel: () -> Unit,
+    onCleanupAndResume: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view, state.isRunning) {
+        val previous = view.keepScreenOn
+        if (state.isRunning) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = previous
+        }
+    }
+
     val listState = rememberLazyListState()
     LaunchedEffect(state.events.size) {
         if (state.events.isNotEmpty()) {
@@ -356,15 +370,26 @@ fun TortoiseOperationProgressDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (state.isRunning) {
                         OutlinedButton(onClick = onCancel) {
                             Text("Cancel")
                         }
                     } else {
-                        Button(onClick = onDismiss) {
-                            Text("OK")
+                        val recoveryLabel = state.cleanupRecoveryLabel
+                        if (state.errorMessage != null && recoveryLabel != null && onCleanupAndResume != null) {
+                            TextButton(onClick = onDismiss) {
+                                Text("닫기")
+                            }
+                            Button(onClick = onCleanupAndResume) {
+                                Text(recoveryLabel)
+                            }
+                        } else {
+                            Button(onClick = onDismiss) {
+                                Text("OK")
+                            }
                         }
                     }
                 }

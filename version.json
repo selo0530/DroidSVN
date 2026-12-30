@@ -1,10 +1,10 @@
 {
-  "versionName": "1.0.2",
-  "versionCode": 3,
-  "title": "DroidSVN v1.0.2",
-  "releaseNotes": "- Updated Adaptive Launcher Icon to crisp pure white background with safe-zone padding for Samsung One UI & Pixel launchers\n- Fixed svn:// checkout crash on Android (pure-Java AndroidSvnAuthenticator)\n- Added in-app APK update checker & downloader",
-  "publishedAt": "2026-12-30T17:12:00Z",
+  "versionName": "1.0.3",
+  "versionCode": 4,
+  "title": "DroidSVN v1.0.3",
+  "releaseNotes": "- Added one-tap Cleanup & Resume recovery directly inside error dialog when E155004 (unfinished work items / locked WC) occurs during Checkout, Update, Commit, Switch, Merge, or Revert\n- Added manual Cleanup & Update action to Working Copy menu and automatic cleanup on opening interrupted local working copies\n- Keep screen awake (keepScreenOn) while long SVN transfers are running",
+  "publishedAt": "2026-12-30T17:32:00Z",
   "apkUrl": "",
-  "apkFileName": "DroidSVN-1.0.2-release.apk",
+  "apkFileName": "DroidSVN-1.0.3-release.apk",
   "releasePageUrl": "https://github.com/selo0530/DroidSVN/releases"
 }

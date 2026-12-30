@@ -23,6 +23,15 @@ interface SvnEngine {
         onEvent: (SvnOperationEvent) -> Unit = {}
     ): WorkingCopyInfo
 
+    suspend fun cleanupAndResumeCheckout(
+        url: String,
+        destinationDir: File,
+        revision: Long? = null,
+        depth: SvnDepth = SvnDepth.INFINITY,
+        cancelFlag: AtomicBoolean = AtomicBoolean(false),
+        onEvent: (SvnOperationEvent) -> Unit = {}
+    ): WorkingCopyInfo
+
     suspend fun inspectWorkingCopy(directory: File): WorkingCopyInfo
 
     suspend fun status(
