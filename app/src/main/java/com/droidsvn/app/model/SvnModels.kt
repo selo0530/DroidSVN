@@ -282,6 +282,8 @@ data class AppSettings(
     val diffFontSizeSp: Int = 12,
     val showLineNumbers: Boolean = true,
     val showUnversionedInCommit: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
+    val updateRepoSlug: String = "selo0530/DroidSVN",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val maxRecentMessages: Int = 20
 )

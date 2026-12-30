@@ -5,12 +5,14 @@ import com.droidsvn.app.core.svn.AuthPromptBroker
 import com.droidsvn.app.core.svn.CredentialStore
 import com.droidsvn.app.core.svn.SvnEngine
 import com.droidsvn.app.core.svn.SvnKitEngine
+import com.droidsvn.app.core.update.AppUpdateManager
 import com.droidsvn.app.data.DroidSvnRepository
 import com.droidsvn.app.data.EncryptedCredentialStore
 import com.droidsvn.app.data.StorageManager
 
 class AppContainer(application: Application) {
     val storageManager = StorageManager(application)
+    val updateManager = AppUpdateManager(application)
     val credentialStore: CredentialStore = EncryptedCredentialStore(application)
     val authPromptBroker = AuthPromptBroker()
     val repository = DroidSvnRepository(application)

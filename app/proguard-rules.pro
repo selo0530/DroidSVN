@@ -1,4 +1,5 @@
 # Keep SVNKit & SQLJet reflective classes
+-keep class com.droidsvn.app.core.svn.AndroidSvnAuthenticator { *; }
 -keep class org.tmatesoft.svn.** { *; }
 -keep class org.tmatesoft.sqljet.** { *; }
 -keep class com.trilead.ssh2.** { *; }

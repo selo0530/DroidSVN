@@ -191,22 +191,11 @@ fun StatusPill(
 
 @Composable
 fun DroidSvnLogoBadge(size: Dp = 44.dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.24f))
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_launcher_background),
-            contentDescription = null,
-            modifier = Modifier.matchParentSize()
-        )
-        Image(
-            painter = painterResource(id = R.drawable.ic_launcher_foreground),
-            contentDescription = "DroidSVN Logo",
-            modifier = Modifier.matchParentSize()
-        )
-    }
+    Image(
+        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+        contentDescription = "DroidSVN Logo",
+        modifier = modifier.size(size)
+    )
 }
 
 data class ActiveOperationState(
@@ -409,7 +398,9 @@ fun OperationEventRow(event: SvnOperationEvent) {
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
-            modifier = Modifier.width(24.dp)
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(34.dp)
         )
         Text(
             text = event.actionLabel,
@@ -421,11 +412,11 @@ fun OperationEventRow(event: SvnOperationEvent) {
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = event.path.substringAfterLast('/'),
+            text = if (event.isError) event.path else event.path.substringAfterLast('/'),
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
-            maxLines = 1,
+            maxLines = if (event.isError) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -574,4 +565,133 @@ fun AuthAndSslPromptHost(
 
         null -> Unit
     }
+}
+
+@Composable
+fun AppUpdateDialog(
+    currentVersionName: String,
+    release: com.droidsvn.app.core.update.AppReleaseInfo,
+    isDownloading: Boolean,
+    downloadedBytes: Long,
+    totalBytes: Long,
+    downloadedFileExists: Boolean,
+    errorMessage: String?,
+    onDownloadAndInstall: () -> Unit,
+    onInstallDownloaded: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onOpenReleasePage: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val progress = if (totalBytes > 0L) {
+        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else -1f
+
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        icon = { DroidSvnLogoBadge(size = 42.dp) },
+        title = {
+            Column {
+                Text(
+                    text = "새 버전 업데이트 (${release.tagName})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "현재 v$currentVersionName → 최신 v${release.versionName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (release.releaseNotes.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                    ) {
+                        LazyColumn(modifier = Modifier.padding(10.dp)) {
+                            item {
+                                Text(
+                                    text = release.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+                if (release.apkSizeBytes > 0L) {
+                    Text(
+                        text = "APK 크기: ${Formatters.formatFileSize(release.apkSizeBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (isDownloading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (progress >= 0f) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "다운로드 중... ${Formatters.formatFileSize(downloadedBytes)} / ${Formatters.formatFileSize(totalBytes)} (${(progress * 100).toInt()}%)",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = "다운로드 중... ${Formatters.formatFileSize(downloadedBytes)}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                isDownloading -> {
+                    OutlinedButton(onClick = onCancelDownload) {
+                        Text("취소")
+                    }
+                }
+                downloadedFileExists -> {
+                    Button(onClick = onInstallDownloaded) {
+                        Text("지금 설치")
+                    }
+                }
+                !release.apkDownloadUrl.isNullOrBlank() -> {
+                    Button(onClick = onDownloadAndInstall) {
+                        Text("다운로드 및 설치")
+                    }
+                }
+                release.releasePageUrl.isNotBlank() -> {
+                    Button(onClick = onOpenReleasePage) {
+                        Text("릴리즈 페이지 열기")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (!isDownloading) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!release.apkDownloadUrl.isNullOrBlank() && release.releasePageUrl.isNotBlank()) {
+                        TextButton(onClick = onOpenReleasePage) { Text("웹에서 보기") }
+                    }
+                    TextButton(onClick = onDismiss) { Text("나중에") }
+                }
+            }
+        }
+    )
 }

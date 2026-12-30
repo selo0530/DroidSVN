@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.droidsvn.app.AppContainer
+import com.droidsvn.app.BuildConfig
 import com.droidsvn.app.core.svn.CredentialsResponse
 import com.droidsvn.app.core.svn.SslDecision
+import com.droidsvn.app.core.update.AppReleaseInfo
+import com.droidsvn.app.core.update.UpdateCheckResult
 import com.droidsvn.app.model.ActivityRecord
 import com.droidsvn.app.model.AppSettings
 import com.droidsvn.app.model.ConflictResolutionChoice
@@ -196,11 +199,27 @@ data class WorkspaceEditorUiState(
         get() = openTabs.any { it.isDirty }
 }
 
+data class AppUpdateUiState(
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
+    val currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    val isChecking: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val availableRelease: AppReleaseInfo? = null,
+    val downloadedApkFile: File? = null,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val showUpdateDialog: Boolean = false,
+    val lastCheckedAt: Long? = null
+)
+
 class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
 
     private val engine = container.svnEngine
     private val repository = container.repository
     val storageManager = container.storageManager
+    val updateManager = container.updateManager
     private val credentialStore = container.credentialStore
     private val authPromptBroker = container.authPromptBroker
 
@@ -236,6 +255,10 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
     private val _workspaceEditorState = MutableStateFlow(WorkspaceEditorUiState())
     val workspaceEditorState: StateFlow<WorkspaceEditorUiState> = _workspaceEditorState.asStateFlow()
 
+    private val _appUpdateState = MutableStateFlow(AppUpdateUiState())
+    val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
+    private var updateDownloadCancelFlag: AtomicBoolean? = null
+
     private val _savedCredentials = MutableStateFlow<List<SavedCredentialSummary>>(emptyList())
     val savedCredentials: StateFlow<List<SavedCredentialSummary>> = _savedCredentials.asStateFlow()
 
@@ -247,6 +270,135 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshSecurityLists()
+        if (settings.value.autoCheckUpdates) {
+            checkForAppUpdate(silent = true)
+        }
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (_appUpdateState.value.isChecking || _appUpdateState.value.isDownloading) return
+        viewModelScope.launch {
+            _appUpdateState.update {
+                it.copy(
+                    isChecking = true,
+                    errorMessage = null,
+                    statusMessage = if (silent) it.statusMessage else "새 버전 확인 중..."
+                )
+            }
+            val result = updateManager.checkForUpdate(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                repoSlug = settings.value.updateRepoSlug
+            )
+            val now = System.currentTimeMillis()
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _appUpdateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = result.release,
+                            downloadedApkFile = null,
+                            statusMessage = "새 버전 ${result.release.tagName} 사용 가능",
+                            errorMessage = null,
+                            showUpdateDialog = !silent,
+                            lastCheckedAt = now
+                        )
+                    }
+                    if (!silent) {
+                        emitMessage("새 버전 ${result.release.tagName}이 출시되었습니다.")
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _appUpdateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = null,
+                            statusMessage = "최신 버전입니다 (v${result.currentVersion})",
+                            errorMessage = null,
+                            lastCheckedAt = now
+                        )
+                    }
+                    if (!silent) {
+                        emitMessage("현재 최신 버전(v${result.currentVersion})을 사용 중입니다.")
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _appUpdateState.update {
+                        it.copy(
+                            isChecking = false,
+                            statusMessage = if (silent) it.statusMessage else "업데이트 확인 실패",
+                            errorMessage = if (silent) null else result.message,
+                            lastCheckedAt = now
+                        )
+                    }
+                    if (!silent) {
+                        emitMessage("업데이트 확인 실패: ${result.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (_appUpdateState.value.availableRelease != null) {
+            _appUpdateState.update { it.copy(showUpdateDialog = true, errorMessage = null) }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (!_appUpdateState.value.isDownloading) {
+            _appUpdateState.update { it.copy(showUpdateDialog = false) }
+        }
+    }
+
+    fun downloadUpdateApk(onReadyToInstall: (File) -> Unit) {
+        val release = _appUpdateState.value.availableRelease ?: return
+        if (_appUpdateState.value.isDownloading) return
+        val cancelFlag = AtomicBoolean(false)
+        updateDownloadCancelFlag = cancelFlag
+        viewModelScope.launch {
+            _appUpdateState.update {
+                it.copy(
+                    isDownloading = true,
+                    downloadedBytes = 0L,
+                    totalBytes = release.apkSizeBytes,
+                    errorMessage = null
+                )
+            }
+            try {
+                val apkFile = updateManager.downloadApk(
+                    release = release,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    cancelFlag = cancelFlag,
+                    onProgress = { dl, total ->
+                        _appUpdateState.update {
+                            it.copy(downloadedBytes = dl, totalBytes = total)
+                        }
+                    }
+                )
+                _appUpdateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        downloadedApkFile = apkFile,
+                        statusMessage = "${release.tagName} 다운로드 완료"
+                    )
+                }
+                onReadyToInstall(apkFile)
+            } catch (e: Exception) {
+                _appUpdateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        errorMessage = e.message ?: "APK 다운로드 실패"
+                    )
+                }
+            } finally {
+                updateDownloadCancelFlag = null
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadCancelFlag?.set(true)
     }
 
     fun emitMessage(message: String) {

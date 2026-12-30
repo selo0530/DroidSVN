@@ -1,6 +1,7 @@
 package com.droidsvn.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,6 +41,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.droidsvn.app.ui.components.AppUpdateDialog
 import com.droidsvn.app.ui.components.AuthAndSslPromptHost
 import com.droidsvn.app.ui.components.TortoiseOperationProgressDialog
 import com.droidsvn.app.ui.screens.ActivityScreen
@@ -117,6 +119,7 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
     val conflictState by viewModel.conflictState.collectAsState()
     val repoBrowserState by viewModel.repoBrowserState.collectAsState()
     val workspaceEditorState by viewModel.workspaceEditorState.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
     val savedCredentials by viewModel.savedCredentials.collectAsState()
     val trustedCerts by viewModel.trustedCertificates.collectAsState()
 
@@ -167,6 +170,29 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
         }
     }
 
+    fun openUrlInBrowser(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            viewModel.emitMessage("브라우저를 열 수 없습니다: $url")
+        }
+    }
+
+    fun installApkFile(apkFile: File) {
+        if (!viewModel.updateManager.canRequestPackageInstalls()) {
+            viewModel.emitMessage("'출처를 알 수 없는 앱 설치' 권한을 허용한 뒤 다시 '지금 설치'를 눌러주세요.")
+            runCatching {
+                context.startActivity(viewModel.updateManager.createUnknownSourcesPermissionIntent())
+            }
+            return
+        }
+        runCatching {
+            context.startActivity(viewModel.updateManager.createInstallApkIntent(apkFile))
+        }.onFailure {
+            viewModel.emitMessage("APK 설치 화면을 실행하지 못했습니다: ${it.message}")
+        }
+    }
+
     DroidSvnTheme(themeMode = settings.themeMode) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -207,6 +233,8 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
                             workingCopies = workingCopies,
                             settings = settings,
                             hasSharedStorageAccess = hasSharedStorageAccess,
+                            availableUpdate = appUpdateState.availableRelease,
+                            onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onOpenWorkingCopy = { wc ->
                                 viewModel.openWorkingCopy(wc.id)
                                 navController.navigate(Routes.EXPLORER)
@@ -469,11 +497,14 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
                     composable(Routes.SETTINGS) {
                         SettingsScreen(
                             settings = settings,
+                            updateState = appUpdateState,
                             hasSharedStorageAccess = hasSharedStorageAccess,
                             appPrivatePath = viewModel.storageManager.appPrivateWorkingCopiesDir().absolutePath,
                             savedCredentials = savedCredentials,
                             trustedCertificates = trustedCerts,
                             onUpdateSettings = viewModel::updateSettings,
+                            onCheckForUpdates = { viewModel.checkForAppUpdate(silent = false) },
+                            onOpenUpdateDialog = viewModel::openUpdateDialog,
                             onRequestSharedStoragePermission = ::requestSharedPermission,
                             onRemoveCredential = viewModel::removeCredential,
                             onRemoveCertificate = viewModel::removeTrustedCertificate,
@@ -499,5 +530,33 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
             onSubmitCredentials = viewModel::submitCredentials,
             onSubmitSslDecision = viewModel::submitSslDecision
         )
+
+        // Global In-App APK Update dialog
+        if (appUpdateState.showUpdateDialog && appUpdateState.availableRelease != null) {
+            val release = appUpdateState.availableRelease!!
+            val downloaded = appUpdateState.downloadedApkFile
+            AppUpdateDialog(
+                currentVersionName = appUpdateState.currentVersionName,
+                release = release,
+                isDownloading = appUpdateState.isDownloading,
+                downloadedBytes = appUpdateState.downloadedBytes,
+                totalBytes = appUpdateState.totalBytes,
+                downloadedFileExists = downloaded != null && downloaded.exists(),
+                errorMessage = appUpdateState.errorMessage,
+                onDownloadAndInstall = {
+                    viewModel.downloadUpdateApk(onReadyToInstall = ::installApkFile)
+                },
+                onInstallDownloaded = {
+                    downloaded?.let(::installApkFile)
+                },
+                onCancelDownload = viewModel::cancelUpdateDownload,
+                onOpenReleasePage = {
+                    if (release.releasePageUrl.isNotBlank()) {
+                        openUrlInBrowser(release.releasePageUrl)
+                    }
+                },
+                onDismiss = viewModel::dismissUpdateDialog
+            )
+        }
     }
 }

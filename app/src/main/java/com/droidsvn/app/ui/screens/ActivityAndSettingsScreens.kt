@@ -179,17 +179,21 @@ private fun ActivityRecordCard(record: ActivityRecord) {
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    updateState: com.droidsvn.app.ui.viewmodel.AppUpdateUiState,
     hasSharedStorageAccess: Boolean,
     appPrivatePath: String,
     savedCredentials: List<SavedCredentialSummary>,
     trustedCertificates: List<TrustedCertificateSummary>,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onRequestSharedStoragePermission: () -> Unit,
     onRemoveCredential: (String) -> Unit,
     onRemoveCertificate: (String) -> Unit,
     onClearAllSecurity: () -> Unit
 ) {
     var sharedPathDraft by remember(settings.sharedStorageBasePath) { mutableStateOf(settings.sharedStorageBasePath) }
+    var repoSlugDraft by remember(settings.updateRepoSlug) { mutableStateOf(settings.updateRepoSlug) }
 
     Scaffold(
         topBar = {
@@ -204,7 +208,7 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Brand header
+            // Brand header + Version badge
             Card(shape = RoundedCornerShape(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -212,14 +216,105 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     DroidSvnLogoBadge(size = 52.dp)
-                    Column {
-                        Text("DroidSVN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("DroidSVN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            StatusPill(
+                                label = "v${updateState.currentVersionName} (${updateState.currentVersionCode})",
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
                             text = "TortoiseSVN-inspired Android Subversion client\nPowered by SVNKit 1.10 (http/https/svn/svn+ssh/file)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            // App Update Checker & Self-Updater
+            SettingsSectionHeader(Icons.Default.CheckCircle, "앱 업데이트 (APK 새 버전 확인)")
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("현재 설치 버전: v${updateState.currentVersionName}", fontWeight = FontWeight.Medium)
+                            val subtitle = updateState.statusMessage
+                                ?: updateState.lastCheckedAt?.let { "마지막 확인: ${Formatters.formatRelativeTime(it)}" }
+                                ?: "GitHub Releases에서 새 APK 버전을 확인합니다."
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (updateState.availableRelease != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (updateState.availableRelease != null) {
+                            StatusPill(
+                                label = updateState.availableRelease.tagName,
+                                color = LocalSvnColors.current.statusNormal
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            enabled = !updateState.isChecking && !updateState.isDownloading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (updateState.isChecking) "확인 중..." else "새 버전 확인")
+                        }
+                        if (updateState.availableRelease != null) {
+                            Button(
+                                onClick = onOpenUpdateDialog,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("업데이트 설치")
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("앱 시작 시 자동 업데이트 확인", fontWeight = FontWeight.Medium)
+                            Text("새 릴리즈가 있으면 홈 화면에 알림 배너 표시", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = { enabled ->
+                                onUpdateSettings { it.copy(autoCheckUpdates = enabled) }
+                            }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = repoSlugDraft,
+                        onValueChange = {
+                            repoSlugDraft = it
+                            onUpdateSettings { s -> s.copy(updateRepoSlug = it.trim()) }
+                        },
+                        label = { Text("GitHub 업데이트 저장소 (owner/repo)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 

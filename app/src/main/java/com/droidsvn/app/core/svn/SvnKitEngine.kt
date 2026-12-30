@@ -872,10 +872,13 @@ class SvnKitEngine(
         @Synchronized
         fun ensureInitialized() {
             if (initialized) return
-            // Disable desktop JNA & POSIX symlink bindings so SVNKit runs 100% pure-Java on Android
+            // Disable desktop JNA, POSIX symlinks, desktop SASL (missing javax.security.sasl on Android),
+            // and Kerberos Negotiate (missing org.ietf.jgss on Android) so SVNKit runs 100% cleanly on ART.
             System.setProperty("svnkit.symlinks", "false")
             System.setProperty("svnkit.jna.enabled", "false")
-            System.setProperty("svnkit.http.methods", "Basic,Digest,Negotiate,NTLM")
+            System.setProperty("svnkit.saslauthenticator.1", "com.droidsvn.app.core.svn.AndroidSvnAuthenticator")
+            System.setProperty("svnkit.saslauthenticator.2", "org.tmatesoft.svn.core.internal.io.svn.SVNPlainAuthenticator")
+            System.setProperty("svnkit.http.methods", "Basic,Digest,NTLM")
             DAVRepositoryFactory.setup()
             SVNRepositoryFactoryImpl.setup()
             FSRepositoryFactory.setup()

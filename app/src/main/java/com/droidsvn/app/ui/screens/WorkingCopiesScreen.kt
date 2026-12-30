@@ -79,6 +79,8 @@ fun WorkingCopiesScreen(
     workingCopies: List<WorkingCopy>,
     settings: AppSettings,
     hasSharedStorageAccess: Boolean,
+    availableUpdate: com.droidsvn.app.core.update.AppReleaseInfo?,
+    onOpenUpdateDialog: () -> Unit,
     onOpenWorkingCopy: (WorkingCopy) -> Unit,
     onOpenCodeEditor: (WorkingCopy) -> Unit,
     onUpdateWorkingCopy: (WorkingCopy) -> Unit,
@@ -137,49 +139,93 @@ fun WorkingCopiesScreen(
             )
         }
     ) { padding ->
-        if (workingCopies.isEmpty()) {
-            EmptyWorkingCopiesView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                onCheckoutClick = { showCheckoutDialog = true },
-                onImportClick = { showImportDialog = true },
-                onCreateDemoClick = onCreateDemoSandbox
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 96.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(workingCopies, key = { it.id }) { wc ->
-                    WorkingCopyCard(
-                        wc = wc,
-                        onOpen = { onOpenWorkingCopy(wc) },
-                        onOpenCodeEditor = { onOpenCodeEditor(wc) },
-                        onUpdate = { onUpdateWorkingCopy(wc) },
-                        onCommit = { onCommitWorkingCopy(wc) },
-                        onShowLog = { onShowLog(wc) },
-                        onCleanup = { onCleanup(wc) },
-                        onDelete = { wcPendingRemove = wc }
-                    )
-                }
-
-                item {
-                    OutlinedButton(
-                        onClick = onCreateDemoSandbox,
-                        modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            if (availableUpdate != null) {
+                Surface(
+                    onClick = onOpenUpdateDialog,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Create Local Sandbox Demo Repo")
+                        Icon(
+                            Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "새 버전 업데이트 (${availableUpdate.tagName})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "탭하여 변경 내역 확인 및 APK 업데이트",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        Text(
+                            text = "업데이트",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            if (workingCopies.isEmpty()) {
+                EmptyWorkingCopiesView(
+                    modifier = Modifier.fillMaxSize(),
+                    onCheckoutClick = { showCheckoutDialog = true },
+                    onImportClick = { showImportDialog = true },
+                    onCreateDemoClick = onCreateDemoSandbox
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 96.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(workingCopies, key = { it.id }) { wc ->
+                        WorkingCopyCard(
+                            wc = wc,
+                            onOpen = { onOpenWorkingCopy(wc) },
+                            onOpenCodeEditor = { onOpenCodeEditor(wc) },
+                            onUpdate = { onUpdateWorkingCopy(wc) },
+                            onCommit = { onCommitWorkingCopy(wc) },
+                            onShowLog = { onShowLog(wc) },
+                            onCleanup = { onCleanup(wc) },
+                            onDelete = { wcPendingRemove = wc }
+                        )
+                    }
+
+                    item {
+                        OutlinedButton(
+                            onClick = onCreateDemoSandbox,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Create Local Sandbox Demo Repo")
+                        }
                     }
                 }
             }

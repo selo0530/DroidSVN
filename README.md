@@ -67,6 +67,7 @@
 - **암호화 인증 & SSL 신뢰 관리**: Android Keystore(`EncryptedSharedPreferences`) 기반 자격 증명 암호화 저장 및 사설(Self-Signed) SSL 인증서 지문 확인/신뢰 다이얼로그를 제공합니다.
 - **저장소 유연성**: 추가 권한 없이 바로 쓰는 **앱 전용 저장소**를 기본으로 하되, 외부 코드 에디터/IDE와 워킹카피를 공유할 수 있는 **공용 저장소(`All Files Access`)** 선택을 지원합니다.
 - **오프라인 로컬 데모 샌드박스**: 원격 서버 없이도 앱 내에서 실제 FSFS Subversion 저장소와 워킹카피를 원클릭으로 생성해 모든 기능을 바로 체험할 수 있습니다.
+- **앱 내 APK 새 버전 체크 & 업데이트**: GitHub Releases(및 `version.json` 폴백)에서 새 버전을 자동/수동으로 확인하고, APK 다운로드 진행률 표시 및 `FileProvider`를 통한 원탭 업데이트 설치를 지원합니다.
 
 ---
 
