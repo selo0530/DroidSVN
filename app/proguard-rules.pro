@@ -1,0 +1,11 @@
+# Keep SVNKit & SQLJet reflective classes
+-keep class org.tmatesoft.svn.** { *; }
+-keep class org.tmatesoft.sqljet.** { *; }
+-keep class com.trilead.ssh2.** { *; }
+-keep class org.apache.sshd.** { *; }
+-dontwarn org.tmatesoft.svn.**
+-dontwarn org.tmatesoft.sqljet.**
+-dontwarn org.apache.sshd.**
+-dontwarn net.java.dev.jna.**
+-dontwarn java.awt.**
+-dontwarn javax.naming.**
