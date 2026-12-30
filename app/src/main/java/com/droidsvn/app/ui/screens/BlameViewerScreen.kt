@@ -37,12 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droidsvn.app.core.highlight.CodeHighlightPalette
+import com.droidsvn.app.core.highlight.CodeHighlighter
 import com.droidsvn.app.model.SvnBlameLine
 import com.droidsvn.app.ui.components.Formatters
 import com.droidsvn.app.ui.viewmodel.BlameUiState
@@ -56,6 +59,9 @@ fun BlameViewerScreen(
 ) {
     var selectedLine by remember { mutableStateOf<SvnBlameLine?>(null) }
     val hScroll = rememberScrollState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = if (isDark) CodeHighlightPalette.Dark else CodeHighlightPalette.Light
+    val language = remember(state.targetOrUrl) { CodeHighlighter.detectLanguage(state.targetOrUrl) }
 
     val minRev = remember(state.lines) { state.lines.minOfOrNull { it.revision } ?: 1L }
     val maxRev = remember(state.lines) { state.lines.maxOfOrNull { it.revision } ?: 1L }
@@ -72,7 +78,7 @@ fun BlameViewerScreen(
                     Column {
                         Text(state.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            text = "${state.lines.size} lines • Tap any line for revision details",
+                            text = "${state.lines.size} lines • ${language.displayName} • Tap any line for details",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -108,6 +114,9 @@ fun BlameViewerScreen(
                             blue = 0.78f - 0.30f * ageFraction,
                             alpha = 0.85f
                         )
+                        val highlighted = remember(line.content, language, palette) {
+                            CodeHighlighter.highlight(line.content, language, palette)
+                        }
 
                         Row(
                             modifier = Modifier
@@ -149,7 +158,7 @@ fun BlameViewerScreen(
                                 modifier = Modifier.width(28.dp).padding(end = 6.dp)
                             )
                             Text(
-                                text = line.content,
+                                text = highlighted,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 12.sp,
                                 softWrap = false,

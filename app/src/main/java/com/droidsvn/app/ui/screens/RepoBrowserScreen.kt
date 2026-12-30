@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -295,6 +296,14 @@ fun RepoBrowserScreen(
 
     // Remote file preview dialog
     if (state.previewTitle != null) {
+        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val highlightedPreview = remember(state.previewTitle, state.previewContent, isDark) {
+            com.droidsvn.app.core.highlight.CodeHighlighter.highlight(
+                text = state.previewContent.orEmpty(),
+                fileNameOrPath = state.previewTitle,
+                isDarkTheme = isDark
+            )
+        }
         AlertDialog(
             onDismissRequest = onDismissPreview,
             title = { Text(state.previewTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -306,7 +315,7 @@ fun RepoBrowserScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = state.previewContent.orEmpty(),
+                        text = highlightedPreview,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         lineHeight = 15.sp

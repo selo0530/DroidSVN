@@ -111,29 +111,86 @@ class AppUpdateManager(private val context: Context) {
             return@withContext UpdateCheckResult.Error("Invalid GitHub repository format (expected owner/repo)")
         }
 
+        val manifestUrl = "https://raw.githubusercontent.com/$cleanSlug/main/version.json"
+        val releaseApiUrl = "https://api.github.com/repos/$cleanSlug/releases/latest"
+
+        // Fetch fallback manifest helper
+        fun fetchManifestRelease(): AppReleaseInfo? {
+            val resp = httpGetString(manifestUrl, currentVersionName)
+            if (resp.statusCode != 200 || resp.body == null) return null
+            val dto = runCatching { json.decodeFromString<FallbackVersionManifestDto>(resp.body) }.getOrNull()
+                ?: return null
+            val ver = VersionComparator.normalize(dto.versionName)
+            if (ver.isBlank()) return null
+            return AppReleaseInfo(
+                versionName = ver,
+                versionCode = dto.versionCode,
+                tagName = "v$ver",
+                title = dto.title.ifBlank { "DroidSVN v$ver" },
+                releaseNotes = dto.releaseNotes.trim(),
+                publishedAt = dto.publishedAt,
+                apkDownloadUrl = dto.apkUrl?.takeIf { it.isNotBlank() },
+                apkFileName = dto.apkFileName?.takeIf { it.isNotBlank() } ?: "DroidSVN-$ver-release.apk",
+                apkSizeBytes = dto.apkSizeBytes,
+                releasePageUrl = dto.releasePageUrl.ifBlank { "https://github.com/$cleanSlug/releases" }
+            )
+        }
+
         // 1. Primary: GitHub Releases latest API
-        val releaseUrl = "https://api.github.com/repos/$cleanSlug/releases/latest"
-        val releaseResp = httpGetString(releaseUrl, currentVersionName)
+        val releaseResp = httpGetString(releaseApiUrl, currentVersionName)
         if (releaseResp.statusCode == 200 && releaseResp.body != null) {
-            return@withContext parseGitHubRelease(
+            val ghResult = parseGitHubRelease(
                 body = releaseResp.body,
                 currentVersionName = currentVersionName,
                 currentVersionCode = currentVersionCode
             )
+            if (ghResult is UpdateCheckResult.UpdateAvailable) {
+                // If the GitHub Release has no uploaded binary asset, enrich with direct apkUrl from version.json!
+                if (ghResult.release.apkDownloadUrl.isNullOrBlank()) {
+                    val manifest = fetchManifestRelease()
+                    if (manifest != null &&
+                        !manifest.apkDownloadUrl.isNullOrBlank() &&
+                        VersionComparator.compare(manifest.versionName, ghResult.release.versionName) >= 0
+                    ) {
+                        return@withContext UpdateCheckResult.UpdateAvailable(
+                            ghResult.release.copy(
+                                versionName = manifest.versionName,
+                                versionCode = manifest.versionCode,
+                                tagName = manifest.tagName,
+                                apkDownloadUrl = manifest.apkDownloadUrl,
+                                apkFileName = manifest.apkFileName,
+                                apkSizeBytes = manifest.apkSizeBytes.takeIf { it > 0L } ?: ghResult.release.apkSizeBytes
+                            )
+                        )
+                    }
+                }
+                return@withContext ghResult
+            }
+            if (ghResult is UpdateCheckResult.UpToDate) {
+                // Also check if version.json has a newer hotfix release with a direct APK URL
+                val manifest = fetchManifestRelease()
+                if (manifest != null &&
+                    VersionComparator.isNewer(manifest.versionName, manifest.versionCode, currentVersionName, currentVersionCode)
+                ) {
+                    return@withContext UpdateCheckResult.UpdateAvailable(manifest)
+                }
+                return@withContext ghResult
+            }
         }
 
-        // 2. Fallback: raw version.json on main branch (when no GitHub Release exists yet)
-        if (releaseResp.statusCode == 404) {
-            val manifestUrl = "https://raw.githubusercontent.com/$cleanSlug/main/version.json"
-            val manifestResp = httpGetString(manifestUrl, currentVersionName)
-            if (manifestResp.statusCode == 200 && manifestResp.body != null) {
-                return@withContext parseFallbackManifest(
-                    body = manifestResp.body,
-                    fallbackPageUrl = "https://github.com/$cleanSlug/releases",
-                    currentVersionName = currentVersionName,
-                    currentVersionCode = currentVersionCode
-                )
+        // 2. Fallback: raw version.json on main branch (when no GitHub Release exists or rate-limited)
+        val manifest = fetchManifestRelease()
+        if (manifest != null) {
+            return@withContext if (
+                VersionComparator.isNewer(manifest.versionName, manifest.versionCode, currentVersionName, currentVersionCode)
+            ) {
+                UpdateCheckResult.UpdateAvailable(manifest)
+            } else {
+                UpdateCheckResult.UpToDate(currentVersionName)
             }
+        }
+
+        if (releaseResp.statusCode == 404) {
             return@withContext UpdateCheckResult.UpToDate(currentVersionName)
         }
 
@@ -162,7 +219,7 @@ class AppUpdateManager(private val context: Context) {
         val targetFile = File(updatesDir, safeFileName)
         val tempFile = File(updatesDir, "$safeFileName.part")
 
-        val conn = openFollowingRedirects(downloadUrl, currentVersionName)
+        val conn = openFollowingRedirects(downloadUrl, currentVersionName, acceptHeader = "*/*")
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -261,39 +318,11 @@ class AppUpdateManager(private val context: Context) {
         return UpdateCheckResult.UpdateAvailable(info)
     }
 
-    private fun parseFallbackManifest(
-        body: String,
-        fallbackPageUrl: String,
-        currentVersionName: String,
-        currentVersionCode: Int
-    ): UpdateCheckResult {
-        val dto = runCatching { json.decodeFromString<FallbackVersionManifestDto>(body) }.getOrElse {
-            return UpdateCheckResult.Error("Failed to parse version.json: ${it.message}")
-        }
-        val remoteVersion = VersionComparator.normalize(dto.versionName)
-        if (!VersionComparator.isNewer(remoteVersion, dto.versionCode, currentVersionName, currentVersionCode)) {
-            return UpdateCheckResult.UpToDate(currentVersionName)
-        }
-        val info = AppReleaseInfo(
-            versionName = remoteVersion,
-            versionCode = dto.versionCode,
-            tagName = "v$remoteVersion",
-            title = dto.title.ifBlank { "DroidSVN v$remoteVersion" },
-            releaseNotes = dto.releaseNotes.trim(),
-            publishedAt = dto.publishedAt,
-            apkDownloadUrl = dto.apkUrl?.takeIf { it.isNotBlank() },
-            apkFileName = dto.apkFileName?.takeIf { it.isNotBlank() } ?: "DroidSVN-$remoteVersion-release.apk",
-            apkSizeBytes = dto.apkSizeBytes,
-            releasePageUrl = dto.releasePageUrl.ifBlank { fallbackPageUrl }
-        )
-        return UpdateCheckResult.UpdateAvailable(info)
-    }
-
     private data class HttpResponse(val statusCode: Int, val body: String?, val error: String? = null)
 
     private fun httpGetString(urlString: String, currentVersion: String): HttpResponse {
         return try {
-            val conn = openFollowingRedirects(urlString, currentVersion)
+            val conn = openFollowingRedirects(urlString, currentVersion, acceptHeader = "application/vnd.github+json, application/json")
             try {
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -307,16 +336,20 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
-    private fun openFollowingRedirects(urlString: String, currentVersion: String): HttpURLConnection {
+    private fun openFollowingRedirects(
+        urlString: String,
+        currentVersion: String,
+        acceptHeader: String = "*/*"
+    ): HttpURLConnection {
         var currentUrl = urlString
         var redirects = 0
         while (redirects < 6) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 15_000
-                readTimeout = 30_000
+                readTimeout = 60_000
                 instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/vnd.github+json, application/json")
+                setRequestProperty("Accept", acceptHeader)
                 setRequestProperty("User-Agent", "DroidSVN/$currentVersion (Android)")
             }
             val code = conn.responseCode

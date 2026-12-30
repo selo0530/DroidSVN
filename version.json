@@ -1,10 +1,11 @@
 {
-  "versionName": "1.0.3",
-  "versionCode": 4,
-  "title": "DroidSVN v1.0.3",
-  "releaseNotes": "- Added one-tap Cleanup & Resume recovery directly inside error dialog when E155004 (unfinished work items / locked WC) occurs during Checkout, Update, Commit, Switch, Merge, or Revert\n- Added manual Cleanup & Update action to Working Copy menu and automatic cleanup on opening interrupted local working copies\n- Keep screen awake (keepScreenOn) while long SVN transfers are running",
-  "publishedAt": "2026-12-30T17:32:00Z",
-  "apkUrl": "",
-  "apkFileName": "DroidSVN-1.0.3-release.apk",
-  "releasePageUrl": "https://github.com/selo0530/DroidSVN/releases"
+  "versionName": "1.0.4",
+  "versionCode": 5,
+  "title": "DroidSVN v1.0.4",
+  "releaseNotes": "- Added filename-based Syntax Highlighting & Semantic Highlighting (Kotlin, Java, C/C++, C#, Python, JS/TS, Go, Rust, Swift, XML/HTML, JSON, YAML, SQL, Shell, Gradle, Properties, CSS, Markdown) across Workspace Editor, Diff Viewer, Blame, and Repo Browser\n- Fixed in-app APK updater to download signed release APKs directly inside the app with live progress and valid release URL",
+  "publishedAt": "2026-12-30T23:42:00Z",
+  "apkUrl": "https://raw.githubusercontent.com/selo0530/DroidSVN/releases/DroidSVN-1.0.4-release.apk",
+  "apkFileName": "DroidSVN-1.0.4-release.apk",
+  "apkSizeBytes": 15390358,
+  "releasePageUrl": "https://github.com/selo0530/DroidSVN/tree/releases"
 }

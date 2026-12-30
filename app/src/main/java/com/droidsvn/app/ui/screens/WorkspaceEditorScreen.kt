@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droidsvn.app.core.highlight.CodeHighlightPalette
+import com.droidsvn.app.core.highlight.CodeHighlighter
 import com.droidsvn.app.model.SvnFileStatusType
 import com.droidsvn.app.ui.components.statusColorFor
 import com.droidsvn.app.ui.viewmodel.EditorTab
@@ -218,8 +221,11 @@ fun WorkspaceEditorScreen(
                     ) {
                         if (activeTab != null && !activeTab.isBinaryOrLarge) {
                             val lineCount = activeTab.content.count { it == '\n' } + 1
+                            val lang = remember(activeTab.fileName) {
+                                CodeHighlighter.detectLanguage(activeTab.fileName)
+                            }
                             Text(
-                                text = "Ln $lineCount • UTF-8",
+                                text = "Ln $lineCount • ${lang.displayName} • UTF-8",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -683,6 +689,14 @@ private fun CodeEditorSurface(
         color = MaterialTheme.colorScheme.onSurface
     )
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val language = remember(tab.fileName) { CodeHighlighter.detectLanguage(tab.fileName) }
+    val palette = if (isDark) CodeHighlightPalette.Dark else CodeHighlightPalette.Light
+    val visualTransformation = remember(language, palette, tab.isBinaryOrLarge) {
+        if (tab.isBinaryOrLarge) androidx.compose.ui.text.input.VisualTransformation.None
+        else CodeHighlighter.createVisualTransformation(language, palette)
+    }
+
     Row(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -719,6 +733,7 @@ private fun CodeEditorSurface(
             onValueChange = { if (!tab.isBinaryOrLarge) onContentChange(it) },
             readOnly = tab.isBinaryOrLarge,
             textStyle = editorTextStyle,
+            visualTransformation = visualTransformation,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = fieldModifier
         )

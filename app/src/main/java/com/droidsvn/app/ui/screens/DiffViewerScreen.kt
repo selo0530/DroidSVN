@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -71,6 +72,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droidsvn.app.core.highlight.CodeHighlightPalette
+import com.droidsvn.app.core.highlight.CodeHighlighter
+import com.droidsvn.app.core.highlight.CodeLanguage
 import com.droidsvn.app.core.svn.DiffParser
 import com.droidsvn.app.model.AppSettings
 import com.droidsvn.app.model.DiffFile
@@ -397,11 +401,15 @@ private fun GitUnifiedDiffView(
     showLineNumbers: Boolean
 ) {
     val hScroll = rememberScrollState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = if (isDark) CodeHighlightPalette.Dark else CodeHighlightPalette.Light
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         files.forEach { file ->
+            val language = CodeHighlighter.detectLanguage(file.path)
             item(key = "hdr_${file.path}") {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -415,7 +423,7 @@ private fun GitUnifiedDiffView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = file.path,
+                            text = "${file.path} (${language.displayName})",
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -438,6 +446,8 @@ private fun GitUnifiedDiffView(
             ) { _, line ->
                 GitDiffLineRow(
                     line = line,
+                    language = language,
+                    palette = palette,
                     fontSizeSp = fontSizeSp,
                     wordWrap = wordWrap,
                     showLineNumbers = showLineNumbers,
@@ -451,6 +461,8 @@ private fun GitUnifiedDiffView(
 @Composable
 private fun GitDiffLineRow(
     line: DiffLine,
+    language: CodeLanguage,
+    palette: CodeHighlightPalette,
     fontSizeSp: Int,
     wordWrap: Boolean,
     showLineNumbers: Boolean,
@@ -463,6 +475,29 @@ private fun GitDiffLineRow(
         DiffLineType.HUNK_HEADER -> Triple(colors.diffHunkBg, colors.diffHunkText, "")
         DiffLineType.META -> Triple(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), MaterialTheme.colorScheme.onSurfaceVariant, "")
         else -> Triple(Color.Transparent, MaterialTheme.colorScheme.onSurface, " ")
+    }
+
+    val isCodeLine = line.type == DiffLineType.CONTEXT ||
+        line.type == DiffLineType.ADDED ||
+        line.type == DiffLineType.REMOVED
+
+    val styledLine = remember(line.content, line.type, language, palette, fg) {
+        buildAnnotatedString {
+            if (prefix.isNotEmpty()) {
+                pushStyle(SpanStyle(color = fg, fontWeight = FontWeight.Bold))
+                append(prefix)
+                pop()
+            }
+            val codeStart = length
+            append(line.content)
+            if (isCodeLine && language != CodeLanguage.PLAIN) {
+                CodeHighlighter.analyze(line.content, language).forEach { span ->
+                    val s = (codeStart + span.start).coerceIn(codeStart, length)
+                    val e = (codeStart + span.end).coerceIn(s, length)
+                    if (e > s) addStyle(palette.styleFor(span.type), s, e)
+                }
+            }
+        }
     }
 
     Row(
@@ -502,7 +537,7 @@ private fun GitDiffLineRow(
         }
 
         Text(
-            text = prefix + line.content,
+            text = styledLine,
             color = fg,
             fontFamily = FontFamily.Monospace,
             fontSize = fontSizeSp.sp,
@@ -529,6 +564,9 @@ private fun WinMergeSideBySideView(
     showLineNumbers: Boolean
 ) {
     val sharedHScroll = rememberScrollState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = if (isDark) CodeHighlightPalette.Dark else CodeHighlightPalette.Light
+    val language = remember(filePath) { CodeHighlighter.detectLanguage(filePath) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Dual pane header bar
@@ -575,6 +613,8 @@ private fun WinMergeSideBySideView(
                                 cell = row.left,
                                 rowType = row.type,
                                 isLeftPane = true,
+                                language = language,
+                                palette = palette,
                                 fontSizeSp = fontSizeSp,
                                 wordWrap = wordWrap,
                                 showLineNumbers = showLineNumbers,
@@ -586,6 +626,8 @@ private fun WinMergeSideBySideView(
                                 cell = row.right,
                                 rowType = row.type,
                                 isLeftPane = false,
+                                language = language,
+                                palette = palette,
                                 fontSizeSp = fontSizeSp,
                                 wordWrap = wordWrap,
                                 showLineNumbers = showLineNumbers,
@@ -624,6 +666,9 @@ private fun WinMergeTopBottomView(
 ) {
     val topHScroll = rememberScrollState()
     val bottomHScroll = rememberScrollState()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = if (isDark) CodeHighlightPalette.Dark else CodeHighlightPalette.Light
+    val language = remember(filePath) { CodeHighlighter.detectLanguage(filePath) }
 
     // Bidirectional synchronized vertical scrolling between Top (BASE) and Bottom (WORKING) panes
     LaunchedEffect(topListState, bottomListState, syncScroll) {
@@ -672,6 +717,8 @@ private fun WinMergeTopBottomView(
                             cell = row.left,
                             rowType = row.type,
                             isLeftPane = true,
+                            language = language,
+                            palette = palette,
                             fontSizeSp = fontSizeSp,
                             wordWrap = wordWrap,
                             showLineNumbers = showLineNumbers,
@@ -710,6 +757,8 @@ private fun WinMergeTopBottomView(
                             cell = row.right,
                             rowType = row.type,
                             isLeftPane = false,
+                            language = language,
+                            palette = palette,
                             fontSizeSp = fontSizeSp,
                             wordWrap = wordWrap,
                             showLineNumbers = showLineNumbers,
@@ -750,6 +799,8 @@ private fun WinMergePaneCell(
     cell: WinMergeCell?,
     rowType: WinMergeRowType,
     isLeftPane: Boolean,
+    language: CodeLanguage,
+    palette: CodeHighlightPalette,
     fontSizeSp: Int,
     wordWrap: Boolean,
     showLineNumbers: Boolean,
@@ -789,12 +840,19 @@ private fun WinMergePaneCell(
             Spacer(Modifier.width(4.dp))
         }
 
-        val styledText = remember(cell, colors.winMergeModifiedInlineBg) {
+        val styledText = remember(cell, language, palette, colors.winMergeModifiedInlineBg) {
             if (cell == null) {
                 buildAnnotatedString { append(" ") }
             } else {
                 buildAnnotatedString {
                     append(cell.text.ifEmpty { " " })
+                    if (language != CodeLanguage.PLAIN && cell.text.isNotEmpty()) {
+                        CodeHighlighter.analyze(cell.text, language).forEach { span ->
+                            val s = span.start.coerceIn(0, cell.text.length)
+                            val e = span.end.coerceIn(s, cell.text.length)
+                            if (e > s) addStyle(palette.styleFor(span.type), s, e)
+                        }
+                    }
                     cell.highlightSpans.forEach { span ->
                         val s = span.start.coerceIn(0, cell.text.length)
                         val e = span.endExclusive.coerceIn(s, cell.text.length)
