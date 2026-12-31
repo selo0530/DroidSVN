@@ -1,11 +1,11 @@
 {
-  "versionName": "1.0.4",
-  "versionCode": 5,
-  "title": "DroidSVN v1.0.4",
-  "releaseNotes": "- Added filename-based Syntax Highlighting & Semantic Highlighting (Kotlin, Java, C/C++, C#, Python, JS/TS, Go, Rust, Swift, XML/HTML, JSON, YAML, SQL, Shell, Gradle, Properties, CSS, Markdown) across Workspace Editor, Diff Viewer, Blame, and Repo Browser\n- Fixed in-app APK updater to download signed release APKs directly inside the app with live progress and valid release URL",
-  "publishedAt": "2026-12-30T23:42:00Z",
-  "apkUrl": "https://raw.githubusercontent.com/selo0530/DroidSVN/releases/DroidSVN-1.0.4-release.apk",
-  "apkFileName": "DroidSVN-1.0.4-release.apk",
-  "apkSizeBytes": 15390358,
+  "versionName": "1.0.5",
+  "versionCode": 6,
+  "title": "DroidSVN v1.0.5",
+  "releaseNotes": "- Fixed saved credentials ('Save credentials securely') failing on subsequent SVN operations and re-prompting for password\n- Disabled SVNKit desktop disk auth cache provider and purged legacy auth/ cache so Android Keystore EncryptedCredentialStore is always used as the single source of truth\n- Added protocol://host:port fallback matching when SVN realm formatting differs across commands\n- Fixed first-time credential prompt falsely showing 'Previous authentication attempt failed' due to SVNKit partial placeholder auth",
+  "publishedAt": "2026-12-31T00:11:00Z",
+  "apkUrl": "https://raw.githubusercontent.com/selo0530/DroidSVN/releases/DroidSVN-1.0.5-release.apk",
+  "apkFileName": "DroidSVN-1.0.5-release.apk",
+  "apkSizeBytes": 15390359,
   "releasePageUrl": "https://github.com/selo0530/DroidSVN/tree/releases"
 }

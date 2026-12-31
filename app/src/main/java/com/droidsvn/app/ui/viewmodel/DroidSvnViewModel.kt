@@ -581,6 +581,7 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                 )
             } finally {
                 currentCancelFlag = null
+                refreshSecurityLists()
             }
         }
     }

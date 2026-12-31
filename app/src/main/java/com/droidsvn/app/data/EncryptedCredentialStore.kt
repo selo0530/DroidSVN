@@ -17,6 +17,7 @@ private data class SerializedCredential(
     val realm: String,
     val username: String,
     val password: String,
+    val hostKey: String = "",
     val sshKeyPath: String? = null,
     val sshPassphrase: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
@@ -42,20 +43,45 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     }
 
     @Synchronized
-    override fun getCredential(realm: String): StoredCredential? {
-        val raw = prefs.getString(CRED_PREFIX + realm, null) ?: return null
-        return runCatching {
-            val dto = json.decodeFromString<SerializedCredential>(raw)
-            StoredCredential(
-                realm = dto.realm,
-                username = dto.username,
-                password = dto.password,
-                sshKeyPath = dto.sshKeyPath,
-                sshPassphrase = dto.sshPassphrase,
-                updatedAt = dto.updatedAt
-            )
-        }.getOrNull()
+    override fun getCredential(realm: String, hostKey: String?): StoredCredential? {
+        // 1. Exact realm match
+        prefs.getString(CRED_PREFIX + realm, null)?.let { raw ->
+            decodeCredential(raw)?.let { return it }
+        }
+
+        // 2. Fallback by protocol://host:port or host match (handles realm string variations across SVN commands)
+        if (!hostKey.isNullOrBlank()) {
+            val allCreds = loadAllCredentials()
+            allCreds.firstOrNull { it.hostKey.equals(hostKey, ignoreCase = true) }?.let { return it }
+            val hostOnly = hostKey.substringAfter("://").substringBefore(':')
+            if (hostOnly.isNotBlank()) {
+                allCreds.firstOrNull {
+                    it.realm.contains(hostOnly, ignoreCase = true) ||
+                        it.hostKey.contains(hostOnly, ignoreCase = true)
+                }?.let { return it }
+            }
+        }
+        return null
     }
+
+    private fun decodeCredential(raw: String): StoredCredential? = runCatching {
+        val dto = json.decodeFromString<SerializedCredential>(raw)
+        StoredCredential(
+            realm = dto.realm,
+            username = dto.username,
+            password = dto.password,
+            hostKey = dto.hostKey,
+            sshKeyPath = dto.sshKeyPath,
+            sshPassphrase = dto.sshPassphrase,
+            updatedAt = dto.updatedAt
+        )
+    }.getOrNull()
+
+    private fun loadAllCredentials(): List<StoredCredential> =
+        prefs.all.entries
+            .filter { it.key.startsWith(CRED_PREFIX) }
+            .mapNotNull { (_, value) -> (value as? String)?.let(::decodeCredential) }
+            .sortedByDescending { it.updatedAt }
 
     @Synchronized
     override fun saveCredential(credential: StoredCredential) {
@@ -63,16 +89,17 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
             realm = credential.realm,
             username = credential.username,
             password = credential.password,
+            hostKey = credential.hostKey,
             sshKeyPath = credential.sshKeyPath,
             sshPassphrase = credential.sshPassphrase,
             updatedAt = System.currentTimeMillis()
         )
-        prefs.edit().putString(CRED_PREFIX + credential.realm, json.encodeToString(dto)).apply()
+        prefs.edit().putString(CRED_PREFIX + credential.realm, json.encodeToString(dto)).commit()
     }
 
     @Synchronized
     override fun removeCredential(realm: String) {
-        prefs.edit().remove(CRED_PREFIX + realm).apply()
+        prefs.edit().remove(CRED_PREFIX + realm).commit()
     }
 
     @Synchronized
@@ -101,12 +128,12 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     @Synchronized
     override fun trustCertificate(realm: String, fingerprint: String, subject: String) {
         val summary = TrustedCertificateSummary(realm, fingerprint, subject, System.currentTimeMillis())
-        prefs.edit().putString(CERT_PREFIX + realm, json.encodeToString(summary)).apply()
+        prefs.edit().putString(CERT_PREFIX + realm, json.encodeToString(summary)).commit()
     }
 
     @Synchronized
     override fun removeTrustedCertificate(realm: String) {
-        prefs.edit().remove(CERT_PREFIX + realm).apply()
+        prefs.edit().remove(CERT_PREFIX + realm).commit()
     }
 
     @Synchronized
@@ -123,7 +150,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     @Synchronized
     override fun clearAll() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
     }
 
     companion object {
