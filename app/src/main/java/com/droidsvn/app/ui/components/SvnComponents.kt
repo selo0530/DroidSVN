@@ -597,12 +597,15 @@ fun AppUpdateDialog(
     currentVersionName: String,
     release: com.droidsvn.app.core.update.AppReleaseInfo,
     isDownloading: Boolean,
+    isInstalling: Boolean,
+    awaitingConfirmation: Boolean,
     downloadedBytes: Long,
     totalBytes: Long,
     downloadedFileExists: Boolean,
     errorMessage: String?,
     onDownloadAndInstall: () -> Unit,
     onInstallDownloaded: () -> Unit,
+    onReopenConfirmation: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenReleasePage: () -> Unit,
     onDismiss: () -> Unit
@@ -610,9 +613,10 @@ fun AppUpdateDialog(
     val progress = if (totalBytes > 0L) {
         (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
     } else -1f
+    val busy = isDownloading || isInstalling
 
     AlertDialog(
-        onDismissRequest = { if (!isDownloading) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         icon = { DroidSvnLogoBadge(size = 42.dp) },
         title = {
             Column {
@@ -674,6 +678,19 @@ fun AppUpdateDialog(
                             )
                         }
                     }
+                } else if (isInstalling) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = if (awaitingConfirmation) {
+                                "시스템 설치 확인을 기다리는 중... 승인하면 자동으로 설치 후 재시작됩니다."
+                            } else {
+                                "자동 설치 진행 중... 완료되면 앱이 자동으로 재시작됩니다."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
                 if (errorMessage != null) {
                     Text(
@@ -691,6 +708,16 @@ fun AppUpdateDialog(
                         Text("취소")
                     }
                 }
+                awaitingConfirmation -> {
+                    Button(onClick = onReopenConfirmation) {
+                        Text("설치 확인 다시 열기")
+                    }
+                }
+                isInstalling -> {
+                    Button(onClick = {}, enabled = false) {
+                        Text("설치 중...")
+                    }
+                }
                 downloadedFileExists -> {
                     Button(onClick = onInstallDownloaded) {
                         Text("지금 설치")
@@ -698,7 +725,7 @@ fun AppUpdateDialog(
                 }
                 !release.apkDownloadUrl.isNullOrBlank() -> {
                     Button(onClick = onDownloadAndInstall) {
-                        Text("다운로드 및 설치")
+                        Text("다운로드 및 자동 설치")
                     }
                 }
                 release.releasePageUrl.isNotBlank() -> {
@@ -709,7 +736,7 @@ fun AppUpdateDialog(
             }
         },
         dismissButton = {
-            if (!isDownloading) {
+            if (!busy) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (!release.apkDownloadUrl.isNullOrBlank() && release.releasePageUrl.isNotBlank()) {
                         TextButton(onClick = onOpenReleasePage) { Text("웹에서 보기") }

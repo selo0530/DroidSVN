@@ -271,7 +271,7 @@ fun SettingsScreen(
                     ) {
                         OutlinedButton(
                             onClick = onCheckForUpdates,
-                            enabled = !updateState.isChecking && !updateState.isDownloading,
+                            enabled = !updateState.isChecking && !updateState.isDownloading && !updateState.isInstalling,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (updateState.isChecking) "확인 중..." else "새 버전 확인")

@@ -1,5 +1,6 @@
 package com.droidsvn.app.ui.viewmodel
 
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,8 @@ import com.droidsvn.app.core.svn.SslDecision
 import com.droidsvn.app.core.svn.SvnErrorClassifier
 import com.droidsvn.app.core.update.AppReleaseInfo
 import com.droidsvn.app.core.update.UpdateCheckResult
+import com.droidsvn.app.core.update.UpdateInstallBus
+import com.droidsvn.app.core.update.UpdateInstallState
 import com.droidsvn.app.model.ActivityRecord
 import com.droidsvn.app.model.AppSettings
 import com.droidsvn.app.model.ConflictResolutionChoice
@@ -205,6 +208,9 @@ data class AppUpdateUiState(
     val currentVersionCode: Int = BuildConfig.VERSION_CODE,
     val isChecking: Boolean = false,
     val isDownloading: Boolean = false,
+    val isInstalling: Boolean = false,
+    val awaitingInstallConfirmation: Boolean = false,
+    val pendingConfirmIntent: Intent? = null,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
     val availableRelease: AppReleaseInfo? = null,
@@ -271,13 +277,73 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshSecurityLists()
+        val upgradedMsg = updateManager.consumePostUpdateMessage(BuildConfig.VERSION_NAME)
+        if (upgradedMsg != null) {
+            _appUpdateState.update {
+                it.copy(
+                    statusMessage = upgradedMsg,
+                    availableRelease = null,
+                    showUpdateDialog = false
+                )
+            }
+            emitMessage(upgradedMsg)
+        } else {
+            updateManager.cleanupAfterUpdate()
+        }
+        viewModelScope.launch {
+            UpdateInstallBus.state.collect { installState ->
+                when (installState) {
+                    is UpdateInstallState.Idle -> {
+                        _appUpdateState.update {
+                            it.copy(
+                                isInstalling = false,
+                                awaitingInstallConfirmation = false,
+                                pendingConfirmIntent = null
+                            )
+                        }
+                    }
+                    is UpdateInstallState.Installing -> {
+                        _appUpdateState.update {
+                            it.copy(
+                                isInstalling = true,
+                                awaitingInstallConfirmation = false,
+                                pendingConfirmIntent = null,
+                                errorMessage = null,
+                                statusMessage = "자동 설치 진행 중..."
+                            )
+                        }
+                    }
+                    is UpdateInstallState.AwaitingConfirmation -> {
+                        _appUpdateState.update {
+                            it.copy(
+                                isInstalling = true,
+                                awaitingInstallConfirmation = true,
+                                pendingConfirmIntent = installState.confirmIntent,
+                                errorMessage = null,
+                                statusMessage = "설치 확인 대기 중..."
+                            )
+                        }
+                    }
+                    is UpdateInstallState.Failed -> {
+                        _appUpdateState.update {
+                            it.copy(
+                                isInstalling = false,
+                                awaitingInstallConfirmation = false,
+                                pendingConfirmIntent = null,
+                                errorMessage = installState.message
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (settings.value.autoCheckUpdates) {
             checkForAppUpdate(silent = true)
         }
     }
 
     fun checkForAppUpdate(silent: Boolean = false) {
-        if (_appUpdateState.value.isChecking || _appUpdateState.value.isDownloading) return
+        if (_appUpdateState.value.isChecking || _appUpdateState.value.isDownloading || _appUpdateState.value.isInstalling) return
         viewModelScope.launch {
             _appUpdateState.update {
                 it.copy(
@@ -347,14 +413,15 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun dismissUpdateDialog() {
-        if (!_appUpdateState.value.isDownloading) {
+        val st = _appUpdateState.value
+        if (!st.isDownloading && !st.isInstalling) {
             _appUpdateState.update { it.copy(showUpdateDialog = false) }
         }
     }
 
     fun downloadUpdateApk(onReadyToInstall: (File) -> Unit) {
         val release = _appUpdateState.value.availableRelease ?: return
-        if (_appUpdateState.value.isDownloading) return
+        if (_appUpdateState.value.isDownloading || _appUpdateState.value.isInstalling) return
         val cancelFlag = AtomicBoolean(false)
         updateDownloadCancelFlag = cancelFlag
         viewModelScope.launch {
@@ -394,6 +461,37 @@ class DroidSvnViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } finally {
                 updateDownloadCancelFlag = null
+            }
+        }
+    }
+
+    fun installDownloadedApk(apkFile: File, resultActivityClass: Class<*>) {
+        if (_appUpdateState.value.isInstalling) return
+        val expectedVersion = _appUpdateState.value.availableRelease?.versionName
+        viewModelScope.launch {
+            _appUpdateState.update {
+                it.copy(
+                    isInstalling = true,
+                    awaitingInstallConfirmation = false,
+                    errorMessage = null,
+                    statusMessage = "APK 검증 및 자동 설치 준비 중..."
+                )
+            }
+            try {
+                updateManager.installApkWithSession(
+                    apkFile = apkFile,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    expectedVersionName = expectedVersion,
+                    resultActivityClass = resultActivityClass
+                )
+            } catch (e: Exception) {
+                _appUpdateState.update {
+                    it.copy(
+                        isInstalling = false,
+                        awaitingInstallConfirmation = false,
+                        errorMessage = e.message ?: "자동 설치를 시작하지 못했습니다."
+                    )
+                }
             }
         }
     }

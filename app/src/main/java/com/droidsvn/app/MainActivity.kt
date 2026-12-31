@@ -91,10 +91,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as DroidSvnApplication).container
+        container.updateManager.handleInstallStatusIntent(intent, launcherContext = this)
         setContent {
             val vm: DroidSvnViewModel = viewModel(factory = DroidSvnViewModel.factory(container))
             DroidSvnApp(viewModel = vm)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val container = (application as DroidSvnApplication).container
+        container.updateManager.handleInstallStatusIntent(intent, launcherContext = this)
     }
 }
 
@@ -124,11 +132,36 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
     val trustedCerts by viewModel.trustedCertificates.collectAsState()
 
     var hasSharedStorageAccess by remember { mutableStateOf(viewModel.storageManager.hasSharedStorageAccess()) }
+    var pendingInstallApkAfterPermission by remember { mutableStateOf<File?>(null) }
+
+    fun installApkFile(apkFile: File) {
+        if (!viewModel.updateManager.canRequestPackageInstalls()) {
+            pendingInstallApkAfterPermission = apkFile
+            viewModel.emitMessage("'출처를 알 수 없는 앱 설치' 권한을 허용하면 자동으로 설치를 이어갑니다.")
+            runCatching {
+                context.startActivity(viewModel.updateManager.createUnknownSourcesPermissionIntent())
+            }
+            return
+        }
+        pendingInstallApkAfterPermission = null
+        viewModel.installDownloadedApk(
+            apkFile = apkFile,
+            resultActivityClass = MainActivity::class.java
+        )
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasSharedStorageAccess = viewModel.storageManager.hasSharedStorageAccess()
+                val pending = pendingInstallApkAfterPermission
+                if (pending != null && pending.exists() && viewModel.updateManager.canRequestPackageInstalls()) {
+                    pendingInstallApkAfterPermission = null
+                    viewModel.installDownloadedApk(
+                        apkFile = pending,
+                        resultActivityClass = MainActivity::class.java
+                    )
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -175,21 +208,6 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }.onFailure {
             viewModel.emitMessage("브라우저를 열 수 없습니다: $url")
-        }
-    }
-
-    fun installApkFile(apkFile: File) {
-        if (!viewModel.updateManager.canRequestPackageInstalls()) {
-            viewModel.emitMessage("'출처를 알 수 없는 앱 설치' 권한을 허용한 뒤 다시 '지금 설치'를 눌러주세요.")
-            runCatching {
-                context.startActivity(viewModel.updateManager.createUnknownSourcesPermissionIntent())
-            }
-            return
-        }
-        runCatching {
-            context.startActivity(viewModel.updateManager.createInstallApkIntent(apkFile))
-        }.onFailure {
-            viewModel.emitMessage("APK 설치 화면을 실행하지 못했습니다: ${it.message}")
         }
     }
 
@@ -541,6 +559,8 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
                 currentVersionName = appUpdateState.currentVersionName,
                 release = release,
                 isDownloading = appUpdateState.isDownloading,
+                isInstalling = appUpdateState.isInstalling,
+                awaitingConfirmation = appUpdateState.awaitingInstallConfirmation,
                 downloadedBytes = appUpdateState.downloadedBytes,
                 totalBytes = appUpdateState.totalBytes,
                 downloadedFileExists = downloaded != null && downloaded.exists(),
@@ -550,6 +570,13 @@ private fun DroidSvnApp(viewModel: DroidSvnViewModel) {
                 },
                 onInstallDownloaded = {
                     downloaded?.let(::installApkFile)
+                },
+                onReopenConfirmation = {
+                    val confirm = appUpdateState.pendingConfirmIntent
+                    if (confirm != null) {
+                        runCatching { context.startActivity(Intent(confirm)) }
+                            .onFailure { viewModel.emitMessage("설치 확인 창을 열지 못했습니다: ${it.message}") }
+                    }
                 },
                 onCancelDownload = viewModel::cancelUpdateDownload,
                 onOpenReleasePage = {

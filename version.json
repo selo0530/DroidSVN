@@ -1,11 +1,11 @@
 {
-  "versionName": "1.0.5",
-  "versionCode": 6,
-  "title": "DroidSVN v1.0.5",
-  "releaseNotes": "- Fixed saved credentials ('Save credentials securely') failing on subsequent SVN operations and re-prompting for password\n- Disabled SVNKit desktop disk auth cache provider and purged legacy auth/ cache so Android Keystore EncryptedCredentialStore is always used as the single source of truth\n- Added protocol://host:port fallback matching when SVN realm formatting differs across commands\n- Fixed first-time credential prompt falsely showing 'Previous authentication attempt failed' due to SVNKit partial placeholder auth",
-  "publishedAt": "2026-12-31T00:11:00Z",
-  "apkUrl": "https://raw.githubusercontent.com/selo0530/DroidSVN/releases/DroidSVN-1.0.5-release.apk",
-  "apkFileName": "DroidSVN-1.0.5-release.apk",
-  "apkSizeBytes": 15390359,
+  "versionName": "1.0.6",
+  "versionCode": 7,
+  "title": "DroidSVN v1.0.6",
+  "releaseNotes": "- Added seamless PackageInstaller session-based auto-install (with Android 12+ UPDATE_PACKAGES_WITHOUT_USER_ACTION silent self-update support)\n- Added pre-install APK verification (package name, strictly newer versionCode, and matching release signing certificate SHA-256)\n- Added automatic app restart immediately after update completion via BAL-safe PendingIntent + ACTION_MY_PACKAGE_REPLACED receiver\n- Auto-resumes installation after granting 'Install unknown apps' permission and cleans up cached APKs/sessions automatically",
+  "publishedAt": "2026-12-31T02:20:00Z",
+  "apkUrl": "https://raw.githubusercontent.com/selo0530/DroidSVN/releases/DroidSVN-1.0.6-release.apk",
+  "apkFileName": "DroidSVN-1.0.6-release.apk",
+  "apkSizeBytes": 15406904,
   "releasePageUrl": "https://github.com/selo0530/DroidSVN/tree/releases"
 }
